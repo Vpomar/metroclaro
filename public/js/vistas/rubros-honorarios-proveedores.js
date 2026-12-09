@@ -48,7 +48,42 @@ function vRubros(o){
     </tbody></table>
   ${puedeEditar()?`<div class="acciones" style="margin-top:14px">
     <button class="btn sec" onclick="formRubro()">Agregar rubro</button>
-    <button class="btn sec" onclick="nuevoGrupo()">Agregar grupo</button></div>`:''}`;
+    <button class="btn sec" onclick="nuevoGrupo()">Agregar grupo</button></div>`:''}
+  ${tablaNaturaleza(o)}`;
+}
+
+/* El mismo ejecutado, abierto por naturaleza. El rubro dice qué parte
+   de la obra; la naturaleza, qué clase de gasto. Cruzados contestan
+   cuánta mano de obra lleva cada rubro, y cuánta la obra entera. */
+function tablaNaturaleza(o){
+  const columnas = porNaturaleza(o.id).map(x => x.naturaleza);
+  if(columnas.length < 2) return '';     // sin abrir, la tabla no dice nada
+
+  const deRubro = r => {
+    const abierto = porNaturaleza(o.id, r.id);
+    return columnas.map(n => abierto.find(x => x.naturaleza === n)?.usd || 0);
+  };
+  const conDatos = D.rubros.map(r => ({ r, v: deRubro(r) }))
+    .filter(x => x.v.some(v => v > 0));
+  const total = columnas.map((_, i) => conDatos.reduce((s,x) => s + x.v[i], 0));
+  const granTotal = total.reduce((s,v) => s + v, 0);
+
+  return `<h3>Ejecutado por rubro y naturaleza</h3>
+  <p class="sub">Sale de las líneas de cada comprobante. Una factura que trae materiales y
+  mano de obra aparece repartida entre las dos columnas.</p>
+  <table><thead><tr><th>Rubro</th>
+    ${columnas.map(n => `<th class="der">${esc(n)}</th>`).join('')}
+    <th class="der">Total</th></tr></thead><tbody>
+    ${conDatos.map(({r, v}) => `<tr><td>${esc(r.nombre)}</td>
+      ${v.map(x => `<td class="der num">${x ? fmtUsd(x) : '—'}</td>`).join('')}
+      <td class="der num" style="font-weight:600">${fmtUsd(v.reduce((s,x)=>s+x,0))}</td></tr>`).join('')}
+    <tr><td><strong>Total</strong></td>
+      ${total.map(x => `<td class="der num"><strong>${fmtUsd(x)}</strong></td>`).join('')}
+      <td class="der num"><strong>${fmtUsd(granTotal)}</strong></td></tr>
+    <tr><td class="pct">Participación</td>
+      ${total.map(x => `<td class="der pct">${granTotal?fmtPct(x/granTotal*100):'—'}</td>`).join('')}
+      <td class="der pct">${granTotal?'100,0%':'—'}</td></tr>
+    </tbody></table>`;
 }
 
 /* ---------- Honorarios ---------- */
