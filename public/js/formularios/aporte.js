@@ -30,8 +30,10 @@ function formAporte(id){
         : `<input id="unidad" value="${esc(v.unidad||'')}" placeholder="3ºB, Lote 4 — opcional">
            <span class="ayuda">Cargá las unidades en su solapa para elegirlas de una lista.</span>`}</div>
     <div class="campo ancho"><label for="clase">Clase de participación</label>
-      <select id="clase"><option value="A" ${v.clase!=='B'?'selected':''}>${esc(cl.A.nombre)}</option>
-      <option value="B" ${v.clase==='B'?'selected':''}>${esc(cl.B.nombre)}</option></select></div>
+      <select id="clase" onchange="cajaSegunClase()">
+      <option value="A" ${v.clase!=='B'?'selected':''}>${esc(cl.A.nombre)}</option>
+      <option value="B" ${v.clase==='B'?'selected':''}>${esc(cl.B.nombre)}</option></select>
+      <span class="ayuda" id="ayuda-clase"></span></div>
     <div class="campo"><label for="mon">Moneda</label><select id="mon" onchange="tglCotiz()">
       <option value="USD" ${v.moneda!=='ARS'?'selected':''}>Dólares</option>
       <option value="ARS" ${v.moneda==='ARS'?'selected':''}>Pesos</option></select></div>
@@ -53,6 +55,23 @@ function formAporte(id){
       cerrar();
       await guardar('aportes', datos, a?.id);
     });
-  tglCotiz();
+  tglCotiz(); cajaSegunClase(a ? v.caja_id : null);
+}
+
+/* La cuota A entra a una caja de clase A, la B a una de clase B. Es lo
+   que pasa casi siempre, así que se propone solo; se puede cambiar. */
+function cajaSegunClase(forzar){
+  const sel = document.getElementById('cj'), cl = document.getElementById('clase');
+  if(!sel || !cl) return;
+  const quiere = cl.value;
+  const propia = cajasDe(obra().id).filter(c => c.clase === quiere);
+  if(forzar) sel.value = forzar;
+  else if(propia.length && !propia.some(c => c.id === sel.value)) sel.value = propia[0].id;
+
+  const ayuda = document.getElementById('ayuda-clase');
+  ayuda.textContent = propia.length
+    ? `Propongo una caja de clase ${quiere}; podés elegir otra.`
+    : `No hay ninguna caja de clase ${quiere} en esta obra.`;
+  ayuda.className = propia.length ? 'ayuda' : 'ayuda alerta';
 }
 

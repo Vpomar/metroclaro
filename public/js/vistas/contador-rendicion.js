@@ -8,7 +8,13 @@
 /* ---------- Contador ---------- */
 const TIPOS_FISCALES = ['Factura A','Factura C'];
 const esImpuesto = g => (rubro(g.rubro_id)?.nombre||'').toLowerCase().includes('impuesto');
-const esFiscal = g => TIPOS_FISCALES.includes(g.tipo) || esImpuesto(g);
+/* Lo pagado desde una caja de clase B no va al contador, aunque el
+   rubro sea de impuestos. Una caja todavía sin clasificar sigue
+   entrando: antes de separar las cajas entraba todo, y dejarla afuera
+   vaciaría el reporte sin que nadie lo haya pedido. La pestaña Cajas
+   marca las que falta clasificar. */
+const enCajaB = g => caja(g.caja_id)?.clase === 'B';
+const esFiscal = g => (TIPOS_FISCALES.includes(g.tipo) || esImpuesto(g)) && !enCajaB(g);
 function setMesContador(v){
   mesContador = v;
   if(v === 'todos'){ contDesde = ''; contHasta = ''; }

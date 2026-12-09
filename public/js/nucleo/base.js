@@ -20,6 +20,22 @@ const HONORARIOS = [
   [RUB_DES,  'pct_desarrolladora']
 ];
 
+/* La naturaleza del gasto es un segundo eje, cruzado con el rubro: el
+   rubro dice qué parte de la obra, la naturaleza dice qué clase de
+   gasto. Tiene que coincidir con el check de comprobante_lineas. */
+const NATURALEZAS = ['Materiales', 'Mano de obra', 'Subcontrato', 'Otros'];
+const SIN_NATURALEZA = 'Sin clasificar';
+
+/* Las cajas se separan por la clase de cuota que las alimenta. Lo que
+   va al contador sale de una caja A o del banco; lo que no, de una B. */
+const CLASES_CAJA = { A: 'Clase A · va al contador', B: 'Clase B · no va al contador' };
+
+/* Mira el tipo, no el comprobante: vistas/contador-rendicion.js tiene
+   su propio esFiscal(), que además de la factura cuenta los impuestos.
+   Este decide desde qué caja se puede pagar, y lo mismo valida el
+   disparador validar_clase_comprobante() en la base. */
+const tipoFiscal = tipo => /^Factura/.test(tipo || '');
+
 let perfil = null;                 // { id, nombre, rol }
 let D = null;                      // datos en memoria
 let obraActiva = null;

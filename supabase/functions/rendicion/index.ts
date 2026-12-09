@@ -54,7 +54,7 @@ Deno.serve(async (req) => {
   const { obra_id, inversor_id } = enlace;
 
   // 2. Traer solo lo que corresponde
-  const [obra, inversor, part, clases, aportes, rubros, presu, comp, avances, ventas] =
+  const [obra, inversor, part, clases, aportes, rubros, presu, comp, imput, avances, ventas] =
     await Promise.all([
       db.from('obras').select('nombre, pct_conduccion, pct_administracion, pct_desarrolladora')
         .eq('id', obra_id).single(),
@@ -69,6 +69,10 @@ Deno.serve(async (req) => {
       db.from('comprobantes')
         .select('fecha, proveedor, detalle, rubro_id, usd, pago, afecta_caja')
         .eq('obra_id', obra_id).eq('afecta_caja', true).order('fecha'),
+      // El total por rubro sale de las líneas, no de la cabecera: una
+      // factura puede estar repartida entre dos rubros
+      db.from('imputaciones').select('rubro_id, usd')
+        .eq('obra_id', obra_id).eq('afecta_caja', true),
       db.from('avances').select('fecha, titulo, descripcion, pct_avance, archivo')
         .eq('obra_id', obra_id).order('fecha', { ascending: false }).limit(12),
       db.from('ventas').select('id, cliente, unidad, modalidad, indice_base, inversor_id')
@@ -118,6 +122,7 @@ Deno.serve(async (req) => {
     rubros: rubros.data ?? [],
     presupuestos: presu.data ?? [],
     comprobantes: comp.data ?? [],
+    imputaciones: imput.data ?? [],
     avances: fotos,
     ventas: ventas.data ?? [],
     cuotas: cuotas.data ?? [],
