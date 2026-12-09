@@ -29,17 +29,35 @@ function obraDePrueba() {
   ];
   D.comprobantes = [
     // computa, pagado, base de honorarios
-    { obra_id: 'o1', caja_id: 'c1', rubro_id: 'r-est', usd: 10000, pago: 'pagado', afecta_caja: true, computa_honorarios: true, proveedor: 'Hormigones', fecha: '2026-08-01' },
+    { id: 'g1', obra_id: 'o1', caja_id: 'c1', rubro_id: 'r-est', usd: 10000, pago: 'pagado', afecta_caja: true, computa_honorarios: true, proveedor: 'Hormigones', fecha: '2026-08-01' },
     // computa, pendiente, base de honorarios
-    { obra_id: 'o1', caja_id: 'c1', rubro_id: 'r-est', usd: 2000, pago: 'pendiente', afecta_caja: true, computa_honorarios: true, proveedor: 'Hormigones', fecha: '2026-09-01' },
+    { id: 'g2', obra_id: 'o1', caja_id: 'c1', rubro_id: 'r-est', usd: 2000, pago: 'pendiente', afecta_caja: true, computa_honorarios: true, proveedor: 'Hormigones', fecha: '2026-09-01' },
     // computa pero excluido de honorarios (flete)
-    { obra_id: 'o1', caja_id: 'c1', rubro_id: 'r-est', usd: 500, pago: 'pagado', afecta_caja: true, computa_honorarios: false, proveedor: 'Fletes', fecha: '2026-08-02' },
+    { id: 'g3', obra_id: 'o1', caja_id: 'c1', rubro_id: 'r-est', usd: 500, pago: 'pagado', afecta_caja: true, computa_honorarios: false, proveedor: 'Fletes', fecha: '2026-08-02' },
     // computa, rubro fuera de la base
-    { obra_id: 'o1', caja_id: 'c1', rubro_id: 'r-ter', usd: 18000, pago: 'pagado', afecta_caja: true, computa_honorarios: true, proveedor: 'Escribanía', fecha: '2026-07-01' },
+    { id: 'g4', obra_id: 'o1', caja_id: 'c1', rubro_id: 'r-ter', usd: 18000, pago: 'pagado', afecta_caja: true, computa_honorarios: true, proveedor: 'Escribanía', fecha: '2026-07-01' },
     // honorario de conducción ya pagado
-    { obra_id: 'o1', caja_id: 'c1', rubro_id: 'r-con', usd: 300, pago: 'pagado', afecta_caja: true, computa_honorarios: false, proveedor: 'Estudio', fecha: '2026-09-10' },
+    { id: 'g5', obra_id: 'o1', caja_id: 'c1', rubro_id: 'r-con', usd: 300, pago: 'pagado', afecta_caja: true, computa_honorarios: false, proveedor: 'Estudio', fecha: '2026-09-10' },
     // solo informativo: no computa en nada
-    { obra_id: 'o1', caja_id: null, rubro_id: 'r-est', usd: 999, pago: 'pagado', afecta_caja: false, computa_honorarios: true, proveedor: 'Info', fecha: '2026-09-15' }
+    { id: 'g6', obra_id: 'o1', caja_id: null, rubro_id: 'r-est', usd: 999, pago: 'pagado', afecta_caja: false, computa_honorarios: true, proveedor: 'Info', fecha: '2026-09-15' }
+  ];
+  // Las líneas de imputación son lo que miran los rubros y los honorarios.
+  // g1 viene partido en materiales y mano de obra, como una factura real.
+  const linea = (g, extra) => ({
+    comprobante_id: g.id, obra_id: g.obra_id, caja_id: g.caja_id, fecha: g.fecha,
+    rubro_id: g.rubro_id, usd: g.usd, naturaleza: null,
+    pago: g.pago, afecta_caja: g.afecta_caja, computa_honorarios: g.computa_honorarios,
+    ...extra
+  });
+  const g = id => D.comprobantes.find(x => x.id === id);
+  D.imputaciones = [
+    linea(g('g1'), { usd: 6000, naturaleza: 'Materiales' }),
+    linea(g('g1'), { usd: 4000, naturaleza: 'Mano de obra' }),
+    linea(g('g2'), { naturaleza: 'Materiales' }),
+    linea(g('g3'), { naturaleza: 'Otros' }),
+    linea(g('g4'), { naturaleza: 'Otros' }),
+    linea(g('g5'), { naturaleza: 'Otros' }),
+    linea(g('g6'), { naturaleza: 'Materiales' })
   ];
   return D;
 }
@@ -135,5 +153,91 @@ describe('proveedores y cierre', () => {
     app.fijarDatos(D);
     expect(app.estaCerrado('o1', '2026-08-31')).toBe(true);
     expect(app.estaCerrado('o1', '2026-09-01')).toBe(false);
+  });
+});
+
+describe('cajas por clase y transferencias', () => {
+  // Dos cajas: la A se queda corta y la B la financia.
+  function obraConDosCajas() {
+    const D = obraDePrueba();
+    D.cajas = [
+      { id: 'cA', obra_id: 'o1', nombre: 'Caja A', clase: 'A' },
+      { id: 'cB', obra_id: 'o1', nombre: 'Caja B', clase: 'B' },
+      { id: 'cX', obra_id: 'o1', nombre: 'Sin clasificar', clase: null }
+    ];
+    D.aportes = [
+      { obra_id: 'o1', inversor_id: 'i1', caja_id: 'cA', clase: 'A', usd: 10000, fecha: '2026-01-10' },
+      { obra_id: 'o1', inversor_id: 'i2', caja_id: 'cB', clase: 'B', usd: 20000, fecha: '2026-01-10' }
+    ];
+    D.comprobantes = [
+      { id: 'h1', obra_id: 'o1', caja_id: 'cA', rubro_id: 'r-est', usd: 14000, pago: 'pagado',
+        fecha: '2026-02-01', fecha_pago: '2026-02-01', afecta_caja: true, computa_honorarios: true,
+        tipo: 'Factura A', proveedor: 'Corralón' }
+    ];
+    D.imputaciones = [
+      { comprobante_id: 'h1', obra_id: 'o1', caja_id: 'cA', rubro_id: 'r-est', fecha: '2026-02-01',
+        usd: 9000, naturaleza: 'Materiales', pago: 'pagado', afecta_caja: true, computa_honorarios: true },
+      { comprobante_id: 'h1', obra_id: 'o1', caja_id: 'cA', rubro_id: 'r-est', fecha: '2026-02-01',
+        usd: 5000, naturaleza: 'Mano de obra', pago: 'pagado', afecta_caja: true, computa_honorarios: true }
+    ];
+    return D;
+  }
+
+  it('sin transferencia, la caja A queda en rojo y la B entera', () => {
+    app.fijarDatos(obraConDosCajas());
+    expect(app.saldoCaja('cA').saldo).toBe(-4000);
+    expect(app.saldoCaja('cB').saldo).toBe(20000);
+  });
+
+  it('la transferencia mueve el saldo pero no lo propio', () => {
+    const D = obraConDosCajas();
+    D.transferencias = [{ obra_id: 'o1', origen_id: 'cB', destino_id: 'cA',
+                          usd: 4000, fecha: '2026-03-01' }];
+    app.fijarDatos(D);
+    const a = app.saldoCaja('cA'), b = app.saldoCaja('cB');
+    expect(a.propio).toBe(-4000);        // la clase A no se bancó sola
+    expect(a.saldo).toBe(0);             // pero hoy la caja está en cero
+    expect(a.recibido).toBe(4000);
+    expect(b.saldo).toBe(16000);
+    expect(b.enviado).toBe(4000);
+  });
+
+  it('cruceDeClases dice cuánto puso la B por la A', () => {
+    const D = obraConDosCajas();
+    D.transferencias = [{ obra_id: 'o1', origen_id: 'cB', destino_id: 'cA',
+                          usd: 4000, fecha: '2026-03-01' }];
+    app.fijarDatos(D);
+    const c = app.cruceDeClases('o1');
+    expect(c.transferido).toBe(4000);
+    expect(c.A.propio).toBe(-4000);
+    expect(c.B.propio).toBe(20000);
+    expect(c.sinClasificar.map(x => x.id)).toEqual(['cX']);
+  });
+
+  it('desdeCuandoEnRojo da la fecha en que se pasó, y nada si se cubrió', () => {
+    app.fijarDatos(obraConDosCajas());
+    expect(app.desdeCuandoEnRojo('cA')).toBe('2026-02-01');
+
+    const D = obraConDosCajas();
+    D.transferencias = [{ obra_id: 'o1', origen_id: 'cB', destino_id: 'cA',
+                          usd: 4000, fecha: '2026-03-01' }];
+    app.fijarDatos(D);
+    expect(app.desdeCuandoEnRojo('cA')).toBe(null);
+  });
+});
+
+describe('rubro cruzado con naturaleza', () => {
+  it('abre un rubro en materiales y mano de obra sin cambiar el total', () => {
+    const n = app.porNaturaleza('o1', 'r-est');
+    expect(n.find(x => x.naturaleza === 'Materiales').usd).toBe(6000 + 2000);
+    expect(n.find(x => x.naturaleza === 'Mano de obra').usd).toBe(4000);
+    expect(n.find(x => x.naturaleza === 'Otros').usd).toBe(500);
+    // El total por naturaleza es el ejecutado del rubro: abrirlo no inventa plata
+    expect(n.reduce((s, x) => s + x.usd, 0)).toBe(app.ejecutado('o1', 'r-est'));
+  });
+
+  it('sin rubro, responde por la obra entera y deja afuera los informativos', () => {
+    const n = app.porNaturaleza('o1');
+    expect(n.reduce((s, x) => s + x.usd, 0)).toBe(app.totalesObra('o1').egr);
   });
 });

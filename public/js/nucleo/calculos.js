@@ -213,9 +213,27 @@ const presuManual = (o,r) =>
   +(D.presupuestos.find(p => p.obra_id===o && p.rubro_id===r)?.monto_usd || 0);
 const basePresu = o => D.rubros.filter(r=>r.base_honorarios)
   .reduce((s,r)=>s+presuManual(o,r.id),0);
-const ejecutado = (o,r) => gastosDe(o).filter(g=>g.rubro_id===r&&computa(g)).reduce((s,g)=>s+ +g.usd,0);
+/* El rubro vive en la línea de imputación, no en la cabecera: una misma
+   factura puede traer materiales de un rubro y mano de obra de otro.
+   La cabecera guarda el rubro principal nada más, para los listados. */
+const imputacionesDe = o => D.imputaciones.filter(i => i.obra_id === o);
+const ejecutado = (o,r) => imputacionesDe(o).filter(i=>i.rubro_id===r&&computa(i))
+  .reduce((s,i)=>s+ +i.usd,0);
 const baseEjec  = o => D.rubros.filter(r=>r.base_honorarios)
   .reduce((s,r)=>s+ejecutado(o,r.id),0);
+
+/* Cuánto lleva un rubro abierto por naturaleza. Sin rubro, la obra
+   entera: es la pregunta de cuánta mano de obra lleva todo. */
+function porNaturaleza(obraId, rubroId = null){
+  const base = imputacionesDe(obraId)
+    .filter(i => computa(i) && (!rubroId || i.rubro_id === rubroId));
+  const fila = n => ({
+    naturaleza: n,
+    usd: base.filter(i => (i.naturaleza || SIN_NATURALEZA) === n)
+             .reduce((s,i)=>s+ +i.usd, 0)
+  });
+  return [...NATURALEZAS, SIN_NATURALEZA].map(fila).filter(f => f.usd > 0);
+}
 
 const esHonorario = r => r && HONORARIOS.some(([n])=>n === r.nombre);
 function pctHon(obraId, nombre){
@@ -226,12 +244,12 @@ function pctHon(obraId, nombre){
 /* Base de honorarios: solo rubros de obra, y dentro de ellos los
    comprobantes que computan. Los fletes y los honorarios quedan afuera. */
 function baseEjecutada(obraId){
-  return gastosDe(obraId).filter(g => {
-    if(!computa(g)) return false;
-    if(g.computa_honorarios === false) return false;
-    const r = rubro(g.rubro_id);
+  return imputacionesDe(obraId).filter(i => {
+    if(!computa(i)) return false;
+    if(i.computa_honorarios === false) return false;
+    const r = rubro(i.rubro_id);
     return r && r.base_honorarios;
-  }).reduce((s,g)=>s+ +g.usd, 0);
+  }).reduce((s,i)=>s+ +i.usd, 0);
 }
 function presu(o, rId){
   const r = rubro(rId);
@@ -260,13 +278,68 @@ const unidades = (obraId, ap) => +ap.usd * clasesDe(obraId)[ap.clase==='B'?'B':'
 const computa = g => g.afecta_caja !== false;
 const soloInfo = g => g.afecta_caja === false;
 
+/* El saldo de una caja tiene dos partes que conviene no mezclar:
+   lo propio (lo que entró por sus cuotas menos lo que se pagó desde
+   ella) y lo transferido desde o hacia las otras cajas de la obra.
+   Lo propio dice si la clase se banca sola; el saldo dice si hoy
+   hay plata en la caja. */
 function saldoCaja(id){
   const ing = D.aportes.filter(a=>a.caja_id===id).reduce((s,a)=>s+ +a.usd,0);
   const egr = D.comprobantes.filter(g=>g.caja_id===id&&computa(g)&&g.pago==='pagado')
     .reduce((s,g)=>s+ +g.usd,0);
   const deuda = D.comprobantes.filter(g=>g.caja_id===id&&computa(g)&&g.pago!=='pagado')
     .reduce((s,g)=>s+ +g.usd,0);
-  return { ing, egr, deuda, saldo:ing-egr };
+  const recibido = D.transferencias.filter(t=>t.destino_id===id).reduce((s,t)=>s+ +t.usd,0);
+  const enviado  = D.transferencias.filter(t=>t.origen_id===id).reduce((s,t)=>s+ +t.usd,0);
+  const propio = ing - egr;
+  return { ing, egr, deuda, recibido, enviado, propio,
+           saldo: propio + recibido - enviado };
+}
+
+/* Desde cuándo la caja no vuelve a estar en positivo. Una caja en rojo
+   casi siempre es una deuda interna sin saldar, y sin la antigüedad a
+   la vista se naturaliza. */
+function desdeCuandoEnRojo(id){
+  const movs = [
+    ...D.aportes.filter(a=>a.caja_id===id).map(a=>({f:a.fecha, m:+a.usd})),
+    ...D.comprobantes.filter(g=>g.caja_id===id&&computa(g)&&g.pago==='pagado')
+       .map(g=>({f:g.fecha_pago||g.fecha, m:-g.usd})),
+    ...D.transferencias.filter(t=>t.destino_id===id).map(t=>({f:t.fecha, m:+t.usd})),
+    ...D.transferencias.filter(t=>t.origen_id===id).map(t=>({f:t.fecha, m:-t.usd}))
+  ].sort((a,b)=>String(a.f).localeCompare(String(b.f)));
+
+  let acum = 0, desde = null;
+  movs.forEach(x => {
+    const antes = acum;
+    acum += x.m;
+    if(acum < 0 && antes >= 0) desde = x.f;   // el día que se puso en rojo
+    if(acum >= 0) desde = null;               // volvió a cero: se reinicia
+  });
+  return acum < 0 ? desde : null;
+}
+
+/* Cuánto financió una clase a la otra. Positivo quiere decir que la
+   clase B puso dinero que correspondía a la A. */
+function cruceDeClases(obraId){
+  const deClase = letra => D.cajas.filter(c=>c.obra_id===obraId && c.clase===letra);
+  const sumar = (cajas, campo) =>
+    cajas.reduce((s,c)=>s + saldoCaja(c.id)[campo], 0);
+
+  const cA = deClase('A'), cB = deClase('B');
+  const ids = c => new Set(c.map(x=>x.id));
+  const idsA = ids(cA), idsB = ids(cB);
+
+  const transferido = D.transferencias
+    .filter(t=>t.obra_id===obraId)
+    .reduce((s,t)=> s + (idsB.has(t.origen_id) && idsA.has(t.destino_id) ?  +t.usd
+                       : idsA.has(t.origen_id) && idsB.has(t.destino_id) ? -t.usd : 0), 0);
+
+  return {
+    A: { propio: sumar(cA,'propio'), saldo: sumar(cA,'saldo'), cajas: cA },
+    B: { propio: sumar(cB,'propio'), saldo: sumar(cB,'saldo'), cajas: cB },
+    transferido,
+    sinClasificar: D.cajas.filter(c=>c.obra_id===obraId && !c.clase)
+  };
 }
 function totalesObra(id){
   const gs = gastosDe(id);

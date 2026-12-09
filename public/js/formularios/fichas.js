@@ -89,6 +89,50 @@ function formInversor(id){
     });
 }
 
+/* Transferencia entre cajas de la misma obra. No es un gasto ni un
+   aporte: si se cargara como gasto inflaría el costo de la obra, y
+   como aporte inflaría el capital integrado. Solo mueve saldo. */
+function formTransferencia(id){
+  const o = obra(), cs = cajasDe(o.id);
+  const t = id ? D.transferencias.find(x=>x.id===id) : null, v = t || {};
+  if(cs.length < 2) return alert('Hacen falta al menos dos cajas en la obra para transferir.');
+  const c = cruceDeClases(o.id);
+  const corta = c.A.saldo < -0.01 ? 'A' : c.B.saldo < -0.01 ? 'B' : null;
+  modal(t ? 'Editar transferencia' : 'Transferir entre cajas', `
+    ${corta ? `<div class="campo ancho"><span class="ayuda">La caja de clase ${corta}
+      está en ${fmtUsd(c[corta].saldo)}. Transferir desde la otra la deja en cero.</span></div>` : ''}
+    <div class="campo"><label for="f">Fecha</label>
+      <input id="f" type="date" value="${v.fecha||hoy()}"></div>
+    <div class="campo"><label for="or">Sale de</label>
+      <select id="or">${opciones(cs, v.origen_id)}</select></div>
+    <div class="campo"><label for="de">Entra en</label>
+      <select id="de">${opciones(cs, v.destino_id || cs.find(x=>x.id!==cs[0].id)?.id)}</select></div>
+    <div class="campo"><label for="mon">Moneda</label><select id="mon" onchange="tglCotiz()">
+      <option value="USD" ${v.moneda!=='ARS'?'selected':''}>Dólares</option>
+      <option value="ARS" ${v.moneda==='ARS'?'selected':''}>Pesos</option></select></div>
+    <div class="campo"><label for="imp">Importe</label>
+      <input id="imp" type="number" step="0.01" min="0" value="${v.importe||''}"></div>
+    <div class="campo ancho" id="wrap-cotiz"><label for="ct">Cotización del día</label>
+      <input id="ct" type="number" step="0.01" min="0"
+        value="${+v.cotizacion > 1 ? v.cotizacion : cotizacion}">
+      <span class="ayuda" id="ayuda-cotiz"></span></div>
+    <div class="campo ancho"><label for="mot">Motivo</label>
+      <input id="mot" value="${esc(v.motivo||'')}"
+        placeholder="Cubre la factura del corralón pagada con la otra caja"></div>`,
+    async ()=>{
+      const imp = parseFloat(val('imp')), ct = parseFloat(val('ct'));
+      if(!imp || imp<=0) return err('El importe tiene que ser mayor a cero.');
+      if(val('or') === val('de')) return err('Las dos cajas no pueden ser la misma.');
+      if(val('mon')==='ARS' && (!ct || ct<=0)) return err('Necesito la cotización del día.');
+      cerrar();
+      await guardar('transferencias', {
+        obra_id:o.id, fecha:val('f'), origen_id:val('or'), destino_id:val('de'),
+        moneda:val('mon'), importe:imp, cotizacion: val('mon')==='USD' ? 1 : ct,
+        motivo:val('mot'), creado_por:perfil.id }, t?.id);
+    });
+  tglCotiz();
+}
+
 function formCaja(id){
   const c = id ? D.cajas.find(x=>x.id===id) : null;
   const usos = c ? D.comprobantes.filter(g=>g.caja_id===c.id).length
@@ -98,6 +142,15 @@ function formCaja(id){
       <input id="n" value="${c?esc(c.nombre):''}" placeholder="Refuerzo hormigón"></div>
     <div class="campo ancho"><label for="d">Detalle</label>
       <input id="d" value="${c?esc(c.detalle||''):''}" placeholder="Opcional"></div>
+    <div class="campo ancho"><label for="cl">Clase</label>
+      <select id="cl">
+        <option value="" ${!c?.clase?'selected':''}>Sin clasificar</option>
+        <option value="A" ${c?.clase==='A'?'selected':''}>${CLASES_CAJA.A}</option>
+        <option value="B" ${c?.clase==='B'?'selected':''}>${CLASES_CAJA.B}</option>
+      </select>
+      <span class="ayuda">La clase de cuota que alimenta la caja. Desde una caja A o del
+      banco se pagan los comprobantes que van al contador; desde una B, los que no.
+      Mientras quede sin clasificar, la caja no entra en el reporte contable.</span></div>
     ${c ? `<div class="campo ancho"><span class="ayuda">${usos
       ? `Tiene ${usos} movimiento${usos===1?'':'s'}. Se puede renombrar, no eliminar.`
       : 'Sin movimientos.'}</span>
@@ -105,8 +158,9 @@ function formCaja(id){
         onclick="cerrar();borrar('cajas','${c.id}')">Eliminar esta caja</button>`}</div>` : ''}`,
     async ()=>{
       if(!val('n')) return err('Poné un nombre.');
-      const datos = c ? { nombre:val('n'), detalle:val('d') }
-                      : { obra_id:obraActiva, nombre:val('n'), detalle:val('d') };
+      const datos = c ? { nombre:val('n'), detalle:val('d'), clase:val('cl')||null }
+                      : { obra_id:obraActiva, nombre:val('n'), detalle:val('d'),
+                          clase:val('cl')||null };
       cerrar();
       await guardar('cajas', datos, c?.id);
     });

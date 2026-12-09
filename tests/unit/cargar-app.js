@@ -33,7 +33,8 @@ const EXPORTAR = [
   'fechaLocal', 'hoy', 'sumarMeses', 'fecha', 'esc', 'fmtUsd',
   'totalesObra', 'saldoCaja', 'baseEjecutada', 'honorarios', 'presu',
   'clasesDe', 'unidades', 'serieCac', 'cacDe', 'cacUltimo', 'montoCuota',
-  'deudaProveedores', 'estaCerrado',
+  'deudaProveedores', 'estaCerrado', 'formGasto', 'cajasSegunTipo', 'agregarLinea', 'tocarLinea', 'restoLineas', 'ivaDeCadaLinea', 'pintarLineas',
+  'ejecutado', 'porNaturaleza', 'vCajas', 'vRubros', 'cruceDeClases', 'desdeCuandoEnRojo', 'tipoFiscal',
   'numeroAR', 'cuitValido', 'fechaISO', 'claveNumero', 'leerQrArca', 'leerTextoComprobante',
   'combinarLecturas', 'faltantesLectura', 'proveedorPorCuit', 'comprobanteDuplicado'
 ];
@@ -61,7 +62,8 @@ export function cargarApp() {
 
   const codigo = codigoDeLaApp();
   const salida = `\nreturn { ${EXPORTAR.join(', ')},
-    fijarDatos: d => { D = d; }, fijarPerfil: p => { perfil = p; } };`;
+    fijarDatos: d => { D = d; }, fijarPerfil: p => { perfil = p; },
+    fijarObra: id => { obraActiva = id; } };`;
   return new Function(codigo + salida)();
 }
 
@@ -72,6 +74,7 @@ export function datosVacios() {
     aportes: [], comprobantes: [], avances: [], documentos: [], cierres: [],
     participaciones: [], ventas: [], fichas: [], proveedores: [], pedidos: [],
     respuestas: [], analisis: [], niveles: [], indices: [], cuotas: [], enlaces: [],
-    unidades_obra: []
+    unidades_obra: [], negocios: [], invitaciones: [],
+    transferencias: [], imputaciones: []
   };
 }

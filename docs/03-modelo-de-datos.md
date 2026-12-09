@@ -39,14 +39,16 @@ erDiagram
 |---|---|
 | `perfiles` | Un registro por usuario de Auth: nombre y rol (`admin`, `carga`, `inversor`) |
 | `obras` | Obra, con los porcentajes de honorarios de conducción, administración y desarrolladora |
-| `cajas` | Dónde está la plata (efectivo, mutual, banco), por obra |
+| `cajas` | Dónde está la plata (efectivo, banco), por obra. `clase` A o B dice qué cuota la alimenta y si sus movimientos van al contador |
 | `clases` | Clases de participación A y B por obra, con su coeficiente |
 | `rubros` | Catálogo compartido de rubros; `base_honorarios` indica si suma a la base de honorarios |
 | `presupuestos` | Presupuesto en USD por obra y rubro |
 | `inversores` | Ficha de la persona (nombre, CUIT, email); `perfil_id` la vincula a un usuario |
 | `participaciones` | Qué inversor participa en qué obra y con cuánto suscripto (`comp_a`, `comp_b`) |
 | `aportes` | Dinero que integra un inversor, con clase, caja, moneda y cotización |
-| `comprobantes` | Gastos: proveedor, rubro, caja, importe, IVA, estado de pago |
+| `comprobantes` | Gastos: proveedor, caja, importe, IVA, estado de pago. `rubro_id` es el rubro principal, para los listados |
+| `comprobante_lineas` | Imputación del comprobante: rubro, naturaleza e importe. La suma de las líneas es el total del comprobante |
+| `transferencias` | Dinero movido entre dos cajas de la misma obra. No es gasto ni aporte: solo cambia de qué caja salió el pago |
 | `ventas` | Facturas de venta de unidades; contado o en cuotas (USD o ajustadas por CAC) |
 | `cuotas` | Plan de pagos de una venta; al cobrarse queda fijo el importe cobrado |
 | `indices` | Índice CAC mensual (nivel o variación) |
@@ -58,6 +60,12 @@ erDiagram
 | `enlaces` | Enlaces de rendición: token, inversor, obra, vencimiento, visitas |
 | `cierres` | Fecha hasta la que una obra está cerrada |
 | `auditoria` | Historial de altas, cambios y bajas. Lo escribe solo la base |
+
+Tres vistas acompañan a esas tablas: `imputaciones` (cada línea con su
+importe ya pasado a dólares con la cotización de su comprobante, que es
+lo que leen los informes), `revisar_cajas` (cajas sin clasificar y
+comprobantes fiscales pagados desde una caja B) y `revisar_imputacion`
+(comprobantes cuyas líneas no llegan a cubrir el total).
 
 **Vistas `v_*`:** existen en la base pero **la aplicación no las usa**: todos
 los cálculos se hacen en el navegador. Son `security_invoker` y no están
@@ -84,11 +92,16 @@ son solo informativos para el contador: no suman al costo ni generan deuda.
 |---|---|---|
 | Aportes de la obra | Suma de `usd` de los aportes | `totalesObra` |
 | Ejecutado | Suma de `usd` de los comprobantes que computan | `totalesObra` |
+| Ejecutado de un rubro | Suma de `usd` de las **líneas** de ese rubro que computan | `ejecutado` |
+| Ejecutado por naturaleza | Las mismas líneas, agrupadas por materiales, mano de obra, subcontrato u otros | `porNaturaleza` |
 | Pagado / Deuda | Ejecutado separado por `pago = pagado / pendiente` | `totalesObra` |
 | Saldo de caja (obra) | Aportes − pagado | `totalesObra` |
 | Disponible neto | Aportes − pagado − deuda | `totalesObra` |
 | Avance financiero | Ejecutado / presupuesto total | `totalesObra` |
-| Saldo de una caja | Aportes a esa caja − comprobantes pagados desde esa caja | `saldoCaja` |
+| Saldo propio de una caja | Aportes a esa caja − comprobantes pagados desde esa caja | `saldoCaja` |
+| Saldo de una caja | Saldo propio + transferencias recibidas − transferencias enviadas | `saldoCaja` |
+| Desde cuándo una caja está en rojo | Sus movimientos ordenados por fecha, acumulando hasta el último cruce a negativo | `desdeCuandoEnRojo` |
+| Cuánto financió una clase a la otra | Saldo propio de las cajas de cada clase, y lo transferido entre ellas | `cruceDeClases` |
 | Base de honorarios ejecutada | Comprobantes que computan, de rubros con `base_honorarios` y con `computa_honorarios` | `baseEjecutada` |
 | Honorario devengado | Base ejecutada × porcentaje de la obra | `honorarios` |
 | Honorario proyectado | Presupuesto de los rubros base × porcentaje | `honorarios` |
@@ -110,6 +123,10 @@ son solo informativos para el contador: no suman al costo ni generan deuda.
 | Quién ve y edita qué | Políticas RLS por rol y por obra (`obra_visible`, `puede_editar`, `es_admin`) |
 | No se tocan movimientos de un período cerrado (aportes, comprobantes, ventas, cobros de cuotas) | Disparadores `proteger` |
 | La caja de un movimiento es de su misma obra | Disparador `validar_caja` |
+| Las dos cajas de una transferencia son de su misma obra, y distintas entre sí | Disparador `validar_transferencia` y restricción `cajas_distintas` |
+| Un comprobante fiscal no se paga desde una caja de clase B | Disparador `validar_clase_comprobante` |
+| Las líneas de un comprobante no suman más que su total | Disparador `validar_suma_lineas` |
+| La imputación se reemplaza entera o no se reemplaza, y tiene que sumar el total exacto | Función `imputar_comprobante` (una transacción) |
 | La autoría (`creado_por`, etc.) es el usuario de la sesión | Disparador `fijar_autor` |
 | Siempre queda al menos un administrador | Disparador `mantener_un_admin` |
 | Todo cambio queda en el historial | Disparador `auditar` → `registrar_cambio` |

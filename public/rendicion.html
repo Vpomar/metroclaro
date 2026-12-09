@@ -183,7 +183,11 @@ function armar(d){
   const pagado    = d.comprobantes.filter(c=>c.pago==='pagado').reduce((s,c)=>s+ +c.usd, 0);
   const deuda     = ejecutado - pagado;
   const presu = r => +(d.presupuestos.find(p=>p.rubro_id===r)?.monto_usd || 0);
-  const ejec  = r => d.comprobantes.filter(c=>c.rubro_id===r).reduce((s,c)=>s+ +c.usd, 0);
+  /* El total de un rubro sale de las líneas de cada comprobante: una
+     factura puede traer materiales de un rubro y mano de obra de otro.
+     Si la rendición sumara por la cabecera, daría distinto al sistema. */
+  const lineas = d.imputaciones ?? d.comprobantes;
+  const ejec  = r => lineas.filter(c=>c.rubro_id===r).reduce((s,c)=>s+ +c.usd, 0);
   const presupuesto = d.rubros.reduce((s,r)=>s+presu(r.id), 0);
   const avance = presupuesto ? ejecutado/presupuesto*100 : 0;
 

@@ -8,21 +8,48 @@
 /* ---------- Cajas ---------- */
 function vCajas(o){
   const cs = cajasDe(o.id);
+  const cruce = cruceDeClases(o.id);
+  const ts = D.transferencias.filter(t => t.obra_id === o.id)
+    .slice().sort((a,b) => b.fecha.localeCompare(a.fecha));
   return `
   ${puedeEditar() ? `<div class="acciones">
     <button class="btn" onclick="formAporte()">Registrar aporte</button>
+    <button class="btn sec" onclick="formTransferencia()">Transferir entre cajas</button>
     <button class="btn sec" onclick="formCaja()">Agregar caja</button></div>` : ''}
   <p class="sub">Las cajas dicen dónde está la plata, no para qué se gastó: eso lo dice el rubro. Los aportes entran a la caja que corresponda y los pagos salen de ahí.</p>
-  <table><thead><tr><th>Caja</th><th class="der">Ingresos</th><th class="der">Egresos</th>
+  ${avisoCruce(o, cruce)}
+  <table><thead><tr><th>Caja</th><th>Clase</th><th class="der">Ingresos</th><th class="der">Egresos</th>
     <th class="der">Deuda</th><th class="der">Saldo</th></tr></thead><tbody>
-    ${cs.map(c=>{const s=saldoCaja(c.id);
+    ${cs.map(c=>{const s=saldoCaja(c.id), rojo=s.saldo<0?desdeCuandoEnRojo(c.id):null;
       return `<tr><td><strong>${esc(c.nombre)}</strong>
       ${c.detalle?`<br><span class="pct">${esc(c.detalle)}</span>`:''}
       ${puedeEditar()?`<br><button class="link" onclick="formCaja('${c.id}')">Editar</button>`:''}</td>
+      <td>${c.clase
+        ? `<span class="chip ${c.clase==='B'?'a':''}">Clase ${c.clase}</span>`
+        : `<span class="chip r">Sin clasificar</span>`}
+        ${s.recibido||s.enviado
+          ? `<br><span class="pct">${s.recibido?`recibió ${fmtUsd(s.recibido)}`:''}${
+              s.recibido&&s.enviado?' · ':''}${s.enviado?`envió ${fmtUsd(s.enviado)}`:''}</span>`
+          : ''}</td>
       <td class="der num">${fmtUsd(s.ing)}</td><td class="der num">${fmtUsd(s.egr)}</td>
       <td class="der num">${s.deuda?fmtUsd(s.deuda):'—'}</td>
-      <td class="der num" style="font-weight:600;${s.saldo<0?'color:var(--rojo)':''}">${fmtUsd(s.saldo)}</td>
+      <td class="der num" style="font-weight:600;${s.saldo<0?'color:var(--rojo)':''}">${fmtUsd(s.saldo)}
+        ${rojo?`<br><span class="pct">en rojo desde el ${fecha(rojo)}</span>`:''}</td>
       </tr>`;}).join('')}</tbody></table>
+  ${ts.length ? `<h3>Transferencias entre cajas</h3>
+    <p class="sub">Mueven plata de una caja a otra. No suman al costo de la obra ni al
+    capital integrado: solo corrigen de qué caja salió cada pago.</p>
+    <table><thead><tr><th>Fecha</th><th>De</th><th>A</th><th>Motivo</th>
+      <th class="der">En USD</th><th></th></tr></thead><tbody>
+      ${ts.map(t=>`<tr>
+        <td class="num">${fecha(t.fecha)}</td>
+        <td>${esc(caja(t.origen_id)?.nombre||'—')}</td>
+        <td>${esc(caja(t.destino_id)?.nombre||'—')}</td>
+        <td>${esc(t.motivo||'—')}</td>
+        <td class="der num" style="font-weight:600">${fmtUsd2(t.usd)}</td>
+        <td class="der">${puedeEditar()?`<button class="link" onclick="formTransferencia('${t.id}')">Editar</button>`:''}
+          ${esAdmin()?`<br><button class="link" onclick="borrar('transferencias','${t.id}')">Eliminar</button>`:''}</td>
+        </tr>`).join('')}</tbody></table>` : ''}
   <h3>Aportes registrados</h3>
   ${aportesDe(o.id).length ? `<table><thead><tr><th>Fecha</th><th>Inversor</th><th>Clase</th>
     <th>Caja</th><th class="der">Original</th><th class="der">En USD</th><th></th></tr></thead><tbody>
@@ -37,6 +64,50 @@ function vCajas(o){
         ${esAdmin()?`<br><button class="link" onclick="borrar('aportes','${a.id}')">Eliminar</button>`:''}</td>
       </tr>`).join('')}</tbody></table>`
     : `<div class="vacio">Sin aportes registrados.</div>`}`;
+}
+
+/* Un saldo en rojo casi siempre es una deuda interna sin saldar: una
+   clase pagó lo que le correspondía a la otra. Como número rojo se
+   naturaliza; dicho con nombre y monto, se corrige. */
+function avisoCruce(o, c){
+  if(c.sinClasificar.length)
+    return `<div class="nota alerta">Hay ${c.sinClasificar.length} caja${
+      c.sinClasificar.length===1?'':'s'} sin clasificar (${
+      c.sinClasificar.map(x=>esc(x.nombre)).join(', ')}). Mientras sigan así, sus
+      movimientos no entran en el reporte del contador. Se clasifican en Editar.</div>`;
+
+  const nombres = clasesDe(o.id);
+  const falta = x => x.propio < -0.01;
+  const movido = Math.abs(c.transferido) > 0.01;
+
+  // Las dos en rojo: no hay financiación cruzada, la obra gastó más de
+  // lo que entró. Decir que una financió a la otra sería falso.
+  if(falta(c.A) && falta(c.B)){
+    const hueco = -(c.A.propio + c.B.propio);
+    return `<div class="nota alerta"><strong>La obra lleva gastado ${fmtUsd(hueco)} más de
+      lo aportado.</strong> Las dos clases están en rojo, así que no alcanza con mover
+      dinero entre cajas: hace falta un refuerzo de aportes.</div>`;
+  }
+
+  if(!falta(c.A) && !falta(c.B))
+    return movido
+      ? `<div class="nota">Entre cajas se movieron ${fmtUsd(Math.abs(c.transferido))}.
+         Hoy cada clase se banca sola.</div>`
+      : '';
+
+  const corta = falta(c.A) ? 'A' : 'B';
+  const otra  = corta === 'A' ? 'B' : 'A';
+  const hueco = Math.abs(c[corta].propio);
+  const hoy = c[corta].saldo;
+  return `<div class="nota ${hoy < -0.01 ? 'alerta' : ''}">
+    <strong>${esc(nombres[otra].nombre)} financió a ${esc(nombres[corta].nombre)}
+    por ${fmtUsd(hueco)}.</strong>
+    ${hoy < -0.01
+      ? `${movido ? `Ya se transfirieron ${fmtUsd(Math.abs(c.transferido))} y faltan
+           ${fmtUsd(-hoy)}` : `Todavía no se transfirió nada`}: las cajas de clase
+         ${corta} están en rojo por ${fmtUsd(-hoy)}.`
+      : `Se saldó con transferencias: hoy las cajas de clase ${corta} están en
+         ${fmtUsd(hoy)}.`}</div>`;
 }
 
 /* ---------- Comprobantes ---------- */
