@@ -69,13 +69,17 @@ Deno.serve(async (req) => {
     .then(() => {});
 
   // 4. El render vive en un depósito privado: se firma una URL temporal
-  //    para que la página pública pueda mostrarlo sin ver el resto
+  //    para que la página pública pueda mostrarlo sin ver el resto.
+  //    Solo del depósito de renders: esta función firma con la clave
+  //    secreta, y la ruta la escribe quien edita el negocio. Si se
+  //    tomara el depósito de la ruta, cambiar `render` a
+  //    'comprobantes/…' publicaría un comprobante por el enlace.
   let render: string | null = null;
-  if (negocio.render) {
-    const corte = negocio.render.indexOf('/');
+  const prefijo = 'renders/';
+  if (negocio.render && negocio.render.startsWith(prefijo)) {
     const { data: firmada } = await db.storage
-      .from(negocio.render.slice(0, corte))
-      .createSignedUrl(negocio.render.slice(corte + 1), 60 * 60);
+      .from('renders')
+      .createSignedUrl(negocio.render.slice(prefijo.length), 60 * 60);
     render = firmada?.signedUrl ?? null;
   }
 

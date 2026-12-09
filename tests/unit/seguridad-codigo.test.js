@@ -97,3 +97,13 @@ describe('escrituras', () => {
     expect(app).not.toMatch(/toISOString\(\)\.slice\(0,\s*10\)/);
   });
 });
+
+describe('invitación pública', () => {
+  it('solo firma archivos del depósito renders', () => {
+    // La función usa la clave secreta: si tomara el depósito de la ruta
+    // guardada en negocios.render, podría publicar un comprobante.
+    const fn = leer('supabase/functions/invitacion/index.ts');
+    const depositos = [...fn.matchAll(/storage\s*\.from\(([^)]*)\)/g)].map(m => m[1].trim());
+    expect(depositos).toEqual(["'renders'"]);
+  });
+});
